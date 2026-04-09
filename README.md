@@ -71,6 +71,6 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
 
 ## Author
 
-[Oshan Mudannayake](mailto:oshan.ivantha@gmail.com)
+[Aryan Rai](mailto:raiaryan088@gmail.com)
 
 For questions or queries about this project, please reach out via email.
