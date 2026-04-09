@@ -1,0 +1,502 @@
+import { useState, useEffect, useCallback } from "react";
+import FilterForm from "./forms/FilterForm";
+import SortForm from "./forms/SortForm";
+import DropDuplicateForm from "./forms/DropDuplicateForm";
+import AdvQueryFilterForm from "./forms/AdvQueryFilterForm";
+import PivotTableForm from "./forms/PivotTableForm";
+import CastDataTypeForm from "./forms/CastDataTypeForm";
+import TrimWhitespaceForm from "./forms/TrimWhitespaceForm";
+import LogsPanel from "./history/LogsPanel";
+import CheckpointsPanel from "./history/CheckpointsPanel";
+import InputDialog from "./common/InputDialog";
+import ConfirmDialog from "./common/ConfirmDialog";
+import Modal from "./common/Modal";
+import Button from "./common/Button";
+import Toast from "./common/Toast";
+import {
+  saveProject,
+  exportProject,
+  downloadQualityReport,
+  getLogs,
+  getCheckpoints,
+  revertToCheckpoint,
+} from "../api";
+import proptype from "prop-types";
+import {
+  LuFilter,
+  LuArrowUpDown,
+  LuCopyMinus,
+  LuCode,
+  LuTable2,
+  LuSave,
+  LuHistory,
+  LuBookmark,
+  LuDownload,
+  LuFileText,
+  LuRefreshCw,
+  LuScissors,
+} from "react-icons/lu";
+
+const MenuNavbar = ({ projectId, onTransform }) => {
+  const EXPORT_FORMATS = ["csv", "xlsx", "parquet", "json", "tsv"];
+  const REPORT_FORMATS = ["html", "pdf"];
+  const [showFilterForm, setShowFilterForm] = useState(false);
+  const [showSortForm, setShowSortForm] = useState(false);
+  const [showDropDuplicateForm, setShowDropDuplicateForm] = useState(false);
+  const [showAdvQueryFilterForm, setShowAdvQueryFilterForm] = useState(false);
+  const [showPivotTableForm, setShowPivotTableForm] = useState(false);
+  const [showLogs, setShowLogs] = useState(false);
+  const [showCheckpoints, setShowCheckpoints] = useState(false);
+  const [showCastDataTypeForm, setShowCastDataTypeForm] = useState(false);
+  const [showTrimWhitespaceForm, setShowTrimWhitespaceForm] = useState(false);
+  const [logs, setLogs] = useState([]);
+  const [checkpoints, setCheckpoints] = useState(null);
+  const [isInputOpen, setIsInputOpen] = useState(false);
+  const [downloadDialog, setDownloadDialog] = useState(null);
+  const [selectedDownloadFormat, setSelectedDownloadFormat] = useState("csv");
+  const [confirmData, setConfirmData] = useState(null);
+  const [toast, setToast] = useState(null);
+
+  const fetchLogs = useCallback(async () => {
+    try {
+      const logsResponse = await getLogs(projectId);
+      setLogs(logsResponse);
+    } catch (error) {
+      console.error("Error fetching logs:", error);
+    }
+  }, [projectId]);
+
+  const fetchCheckpoints = useCallback(async () => {
+    try {
+      const checkpointsResponse = await getCheckpoints(projectId);
+      console.log("CHECKPOINT RESPONSE:", checkpointsResponse);
+      setCheckpoints(checkpointsResponse);
+    } catch (error) {
+      console.error("Error fetching checkpoints:", error);
+    }
+  }, [projectId]);
+
+  useEffect(() => {
+    if (showLogs) fetchLogs();
+    if (showCheckpoints) fetchCheckpoints();
+  }, [showLogs, showCheckpoints, fetchLogs, fetchCheckpoints]);
+
+  const handleSave = () => {
+    setIsInputOpen(true);
+  };
+
+  const handleSubmitCommit = async (message) => {
+    setIsInputOpen(false);
+    if (!message) return;
+
+    try {
+      await saveProject(projectId, message);
+      setToast({ message: "Project saved successfully!", type: "success" });
+    } catch {
+      setToast({ message: "Failed to save project.", type: "error" });
+    }
+  };
+
+  const triggerDownload = (blob, filename) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const openDownloadDialog = (type) => {
+    setDownloadDialog(type);
+    setSelectedDownloadFormat(type === "export" ? EXPORT_FORMATS[0] : REPORT_FORMATS[0]);
+  };
+
+  const handleDownloadSubmit = async () => {
+    try {
+      const response =
+        downloadDialog === "export"
+          ? await exportProject(projectId, selectedDownloadFormat)
+          : await downloadQualityReport(projectId, selectedDownloadFormat);
+      const fallbackName =
+        downloadDialog === "export"
+          ? `export.${selectedDownloadFormat}`
+          : `quality-report.${selectedDownloadFormat}`;
+      triggerDownload(response.blob, response.filename || fallbackName);
+      setToast({
+        message:
+          downloadDialog === "export"
+            ? "Project exported successfully!"
+            : "Quality report generated successfully!",
+        type: "success",
+      });
+      setDownloadDialog(null);
+    } catch {
+      setToast({
+        message:
+          downloadDialog === "export"
+            ? "Failed to export project."
+            : "Failed to generate quality report.",
+        type: "error",
+      });
+    }
+  };
+
+  const handleRevert = (checkpointId) => {
+    setConfirmData({
+      message: "Are you sure you want to revert to this checkpoint?",
+      onConfirm: async () => {
+        try {
+          const response = await revertToCheckpoint(projectId, checkpointId);
+          onTransform(response);
+          setToast({ message: "Project reverted successfully!", type: "success" });
+        } catch {
+          setToast({ message: "Failed to revert project.", type: "error" });
+        }
+        setConfirmData(null);
+      },
+    });
+  };
+
+  const [activeForm, setActiveForm] = useState(null);
+
+  const handleMenuClick = (formType) => {
+    setShowFilterForm(false);
+    setShowSortForm(false);
+    setShowDropDuplicateForm(false);
+    setShowAdvQueryFilterForm(false);
+    setShowPivotTableForm(false);
+    setShowCastDataTypeForm(false);
+    setShowTrimWhitespaceForm(false);
+    setShowLogs(false);
+    setShowCheckpoints(false);
+
+    setActiveForm(formType);
+
+    switch (formType) {
+      case "FilterForm":
+        setShowFilterForm(true);
+        break;
+      case "SortForm":
+        setShowSortForm(true);
+        break;
+      case "DropDuplicateForm":
+        setShowDropDuplicateForm(true);
+        break;
+      case "AdvQueryFilterForm":
+        setShowAdvQueryFilterForm(true);
+        break;
+      case "PivotTableForm":
+        setShowPivotTableForm(true);
+        break;
+      case "CastDataTypeForm":
+        setShowCastDataTypeForm(true);
+        break;
+      case "TrimWhitespaceForm":
+        setShowTrimWhitespaceForm(true);
+        break;
+      case "Logs":
+        setShowLogs(true);
+        break;
+      case "Checkpoints":
+        setShowCheckpoints(true);
+        break;
+      default:
+        break;
+    }
+  };
+
+  const [activeTab, setActiveTab] = useState("File");
+
+  const tabs = {
+    File: [
+      {
+        group: "Save",
+        items: [
+          { label: "Save", icon: LuSave, onClick: handleSave },
+          { label: "Export", icon: LuDownload, onClick: () => openDownloadDialog("export") },
+          {
+            label: "Quality",
+            icon: LuFileText,
+            onClick: () => openDownloadDialog("report"),
+          },
+        ],
+      },
+      {
+        group: "History",
+        items: [
+          {
+            label: "Logs",
+            icon: LuHistory,
+            formType: "Logs",
+            onClick: () => handleMenuClick("Logs"),
+          },
+          {
+            label: "Checkpoints",
+            icon: LuBookmark,
+            formType: "Checkpoints",
+            onClick: () => handleMenuClick("Checkpoints"),
+          },
+        ],
+      },
+    ],
+    Data: [
+      {
+        group: "Transform",
+        items: [
+          {
+            label: "Filter",
+            icon: LuFilter,
+            formType: "FilterForm",
+            onClick: () => handleMenuClick("FilterForm"),
+          },
+          {
+            label: "Sort",
+            icon: LuArrowUpDown,
+            formType: "SortForm",
+            onClick: () => handleMenuClick("SortForm"),
+          },
+          {
+            label: "Drop Dup",
+            icon: LuCopyMinus,
+            formType: "DropDuplicateForm",
+            onClick: () => handleMenuClick("DropDuplicateForm"),
+          },
+          {
+            label: "Cast Type",
+            icon: LuRefreshCw,
+            formType: "CastDataTypeForm",
+            onClick: () => handleMenuClick("CastDataTypeForm"),
+          },
+          {
+            label: "Trim Space",
+            icon: LuScissors,
+            formType: "TrimWhitespaceForm",
+            onClick: () => handleMenuClick("TrimWhitespaceForm"),
+          },
+        ],
+      },
+      {
+        group: "Query",
+        items: [
+          {
+            label: "Adv Query",
+            icon: LuCode,
+            formType: "AdvQueryFilterForm",
+            onClick: () => handleMenuClick("AdvQueryFilterForm"),
+          },
+          {
+            label: "Pivot Table",
+            icon: LuTable2,
+            formType: "PivotTableForm",
+            onClick: () => handleMenuClick("PivotTableForm"),
+          },
+        ],
+      },
+    ],
+  };
+
+  return (
+    <div className="bg-white border-b border-gray-200">
+      <div className="flex items-center gap-0 border-b border-gray-200 px-8">
+        {Object.keys(tabs).map((tabName) => (
+          <button
+            key={tabName}
+            onClick={() => setActiveTab(tabName)}
+            className={`px-4 py-1.5 text-sm font-medium ${
+              activeTab === tabName
+                ? "text-blue-600 border-b-2 border-blue-500"
+                : "text-gray-500 hover:text-gray-700"
+            }`}
+          >
+            {tabName}
+          </button>
+        ))}
+      </div>
+
+      <div className="flex items-stretch gap-3 px-8 py-2 min-h-[64px]">
+        {tabs[activeTab].map((section, sectionIdx) => (
+          <div key={section.group} className="flex items-stretch gap-3">
+            {sectionIdx > 0 && <div className="w-px bg-gray-200 self-stretch" />}
+            <div className="flex flex-col items-center">
+              <div className="flex items-center gap-1 flex-1">
+                {section.items.map((item) => {
+                  const isActive = item.formType && activeForm === item.formType;
+                  return (
+                    <button
+                      key={item.label}
+                      onClick={item.onClick}
+                      className={`flex flex-col items-center gap-1 px-3 py-1.5 rounded-md ${
+                        isActive ? "bg-blue-50 text-blue-600" : "hover:bg-gray-100"
+                      }`}
+                    >
+                      <item.icon
+                        className={`w-5 h-5 ${isActive ? "text-blue-600" : "text-gray-600"}`}
+                      />
+                      <span className={`text-xs ${isActive ? "text-blue-600" : "text-gray-700"}`}>
+                        {item.label}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              <span className="text-[10px] text-gray-400 uppercase tracking-wider mt-0.5">
+                {section.group}
+              </span>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {showFilterForm && (
+        <FilterForm
+          onClose={() => {
+            setShowFilterForm(false);
+            setActiveForm(null);
+          }}
+          projectId={projectId}
+        />
+      )}
+      {showSortForm && (
+        <SortForm
+          onClose={() => {
+            setShowSortForm(false);
+            setActiveForm(null);
+          }}
+          projectId={projectId}
+        />
+      )}
+      {showDropDuplicateForm && (
+        <DropDuplicateForm
+          projectId={projectId}
+          onClose={() => {
+            setShowDropDuplicateForm(false);
+            setActiveForm(null);
+          }}
+          onTransform={onTransform}
+        />
+      )}
+      {showAdvQueryFilterForm && (
+        <AdvQueryFilterForm
+          onClose={() => {
+            setShowAdvQueryFilterForm(false);
+            setActiveForm(null);
+          }}
+          projectId={projectId}
+        />
+      )}
+      {showPivotTableForm && (
+        <PivotTableForm
+          onClose={() => {
+            setShowPivotTableForm(false);
+            setActiveForm(null);
+          }}
+          projectId={projectId}
+        />
+      )}
+      {showCastDataTypeForm && (
+        <CastDataTypeForm
+          projectId={projectId}
+          onClose={() => {
+            setShowCastDataTypeForm(false);
+            setActiveForm(null);
+          }}
+          onTransform={onTransform}
+        />
+      )}
+      {showTrimWhitespaceForm && (
+        <TrimWhitespaceForm
+          projectId={projectId}
+          onClose={() => {
+            setShowTrimWhitespaceForm(false);
+            setActiveForm(null);
+          }}
+          onTransform={onTransform}
+        />
+      )}
+      {showLogs && (
+        <LogsPanel
+          logs={logs}
+          onClose={() => {
+            setShowLogs(false);
+            setActiveForm(null);
+          }}
+        />
+      )}
+      {showCheckpoints && (
+        <CheckpointsPanel
+          checkpoints={checkpoints}
+          onClose={() => {
+            setShowCheckpoints(false);
+            setActiveForm(null);
+          }}
+          onRevert={handleRevert}
+        />
+      )}
+
+      <InputDialog
+        isOpen={isInputOpen}
+        message="Enter a commit message for this save:"
+        onSubmit={handleSubmitCommit}
+        onCancel={() => setIsInputOpen(false)}
+      />
+
+      <Modal
+        isOpen={!!downloadDialog}
+        onClose={() => setDownloadDialog(null)}
+        title={downloadDialog === "export" ? "Export Project" : "Generate Quality Report"}
+      >
+        <div className="space-y-4">
+          <p className="text-gray-700">
+            {downloadDialog === "export"
+              ? "Choose a format for the current dataset export."
+              : "Choose a format for the dataset quality report."}
+          </p>
+          <label className="block">
+            <span className="block text-sm font-medium text-gray-700 mb-2">Format</span>
+            <select
+              value={selectedDownloadFormat}
+              onChange={(e) => setSelectedDownloadFormat(e.target.value)}
+              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+            >
+              {(downloadDialog === "export" ? EXPORT_FORMATS : REPORT_FORMATS).map((format) => (
+                <option key={format} value={format}>
+                  {format.toUpperCase()}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="flex justify-end gap-3">
+            <Button variant="secondary" type="button" onClick={() => setDownloadDialog(null)}>
+              Cancel
+            </Button>
+            <Button type="button" onClick={handleDownloadSubmit}>
+              Download
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      <ConfirmDialog
+        isOpen={!!confirmData}
+        message={confirmData?.message}
+        onConfirm={confirmData?.onConfirm}
+        onCancel={() => setConfirmData(null)}
+      />
+
+      {toast && (
+        <div className="fixed bottom-4 right-4 z-50">
+          <Toast message={toast.message} type={toast.type} onDismiss={() => setToast(null)} />
+        </div>
+      )}
+    </div>
+  );
+};
+
+MenuNavbar.propTypes = {
+  projectId: proptype.string.isRequired,
+  onTransform: proptype.func.isRequired,
+};
+
+export default MenuNavbar;
